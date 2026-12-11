@@ -12,6 +12,11 @@ LOCK = RLock()
 MAX_VIDEO = 2 * 1024**3
 COOKIE_SECURE = os.environ.get('ACADEMY_SECURE_COOKIES') == '1'
 TRUST_PROXY = os.environ.get('ACADEMY_TRUST_PROXY') == '1'
+PUBLIC_ORIGINS = tuple(x.strip().rstrip('/') for x in os.environ.get('ACADEMY_PUBLIC_ORIGINS', '').split(',') if x.strip())
+for origin in PUBLIC_ORIGINS:
+    parsed = urlparse(origin)
+    if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
+        raise ValueError('ACADEMY_PUBLIC_ORIGINS requiere orígenes HTTPS sin rutas ni credenciales')
 
 def request_ip(direct, forwarded='', trust_proxy=False):
     if trust_proxy and forwarded:
@@ -145,7 +150,7 @@ class Handler(BaseHTTPRequestHandler):
     def check_origin(self):
         origin = self.headers.get('Origin')
         if origin:
-            require(urlparse(origin).netloc == self.headers.get('Host'), 'Origen no permitido',403)
+            require(urlparse(origin).scheme in ('http','https') and (urlparse(origin).netloc == self.headers.get('Host') or origin in PUBLIC_ORIGINS), 'Origen no permitido',403)
         require(self.headers.get('Sec-Fetch-Site') != 'cross-site','Origen no permitido',403)
 
     def login(self, c, user):

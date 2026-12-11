@@ -20,3 +20,5 @@ jobs:
           node --check public/app.js
           node --check public/content.js
           node --check public/studio.js
+      - name: Vercel proxy build tests
+        run: node --test tests/build-vercel.test.mjs

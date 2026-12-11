@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: aumentados-academy-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    disk:
+      name: academy-data
+      mountPath: /data
+      sizeGB: 10
+    envVars:
+      - key: ACADEMY_DATA_DIR
+        value: /data
+      - key: ACADEMY_SECURE_COOKIES
+        value: "1"
+      - key: ACADEMY_TRUST_PROXY
+        value: "1"
+      - key: ACADEMY_STORAGE_LIMIT
+        value: "8589934592"
+      - key: ACADEMY_PUBLIC_ORIGINS
+        sync: false

@@ -8,8 +8,9 @@ class Client:
         self.origin=origin; self.csrf=''
         self.opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     def request(self,path,method='GET',data=None,raw=None,headers=None):
-        h={'Origin':self.origin,**(headers or {})}
+        h={'Origin':self.origin}
         if self.csrf: h['X-CSRF-Token']=self.csrf
+        h.update(headers or {})
         if data is not None: raw=json.dumps(data).encode(); h['Content-Type']='application/json'
         try:
             r=self.opener.open(urllib.request.Request(self.origin+path,raw,h,method=method))
@@ -224,5 +225,19 @@ class AcademyTests(unittest.TestCase):
         for size in (1.5,True,0,-1):
             self.assertEqual(self.admin.request('/api/uploads','POST',{'size':size,'mime':'video/webm'})[0],400)
         self.assertEqual(self.admin.request('/api/uploads','POST',{'size':10,'mime':[]})[0],400)
+
+    def test_19_proxy_origins_keep_csrf_protection(self):
+        original=server.PUBLIC_ORIGINS
+        server.PUBLIC_ORIGINS=('https://academy.example.test',)
+        try:
+            allowed={'Origin':'https://academy.example.test','Sec-Fetch-Site':'same-origin'}
+            body={'title':'Módulo desde proxy'}
+            self.assertEqual(self.admin.request('/api/modules','POST',body,headers=allowed)[0],201)
+            self.assertEqual(self.admin.request('/api/modules','POST',body,headers={**allowed,'X-CSRF-Token':'invalid'})[0],403)
+            for origin in ('https://academy.example.test.attacker.test','http://academy.example.test','https://other.example.test'):
+                self.assertEqual(self.admin.request('/api/modules','POST',body,headers={'Origin':origin})[0],403)
+            self.assertEqual(self.admin.request('/api/modules','POST',body,headers={**allowed,'Sec-Fetch-Site':'cross-site'})[0],403)
+        finally:
+            server.PUBLIC_ORIGINS=original
 
 if __name__=='__main__': unittest.main(verbosity=2)

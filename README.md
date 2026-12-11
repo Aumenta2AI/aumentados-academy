@@ -4,6 +4,10 @@ Aplicación funcional para una academia pública de tutoriales, con espacio priv
 
 **Para revisar la interfaz sin instalar nada:** abre `demo.html`. Usa ejemplos y roles simulados; no es la aplicación completa ni solicita acceso a cámara o micrófono. Consulta [PRUEBAS-SIN-PUBLICAR.md](PRUEBAS-SIN-PUBLICAR.md) para el recorrido y para probar después la grabación real.
 
+## Revisión y despliegue
+
+El código completo está en este repositorio. La configuración para Vercel y Render y el estado real de publicación están en [VERCEL.md](VERCEL.md). El despliegue completo sigue bloqueado por permisos de Vercel y la conexión pendiente del alojamiento persistente.
+
 ## Ejecutar
 
 Requiere Python 3.12 o superior. El servidor no requiere instalar paquetes.
@@ -35,7 +39,7 @@ No hay usuarios, contraseñas, estudiantes ni videos de ejemplo en los datos de 
 - **Editor:** crear, editar, ordenar y eliminar módulos y lecciones, subir videos, publicar borradores y consultar avances. El organizador permite arrastrar módulos, ordenar lecciones y moverlas entre módulos; también ofrece flechas y un selector como alternativa al arrastre.
 - **Administrador:** permisos del editor y gestión de roles. Las personas se registran como estudiantes; un administrador puede convertirlas en editores desde **Estudiantes**. No hay un selector que conceda permisos desde la interfaz.
 - **Seguimiento:** tiempo reproducido, última actividad, estado por lección, avance global, detalle de cada persona y exportación CSV. Las lecciones se completan al acreditar al menos el 90% de su duración de reproducción. Adelantar el video por sí solo no acredita tiempo. Es un indicador de reproducción, no una certificación de atención o conocimiento.
-- **Videos:** subida en bloques de 8 MB, hasta 2 GB por archivo; reproducción HTTP con rangos; MP4, WebM, MOV y OGV cuando el navegador soporte sus códecs.
+- **Videos:** subida en bloques de 4 MiB, hasta 2 GB por archivo; reproducción HTTP con rangos; MP4, WebM, MOV y OGV cuando el navegador soporte sus códecs.
 - **Grabador:** pantalla, cámara o ambas; elección de cámara y micrófono; mezcla con audio de la pantalla cuando el navegador lo ofrece; cámara flotante circular, cuadrada o redondeada; tamaño ajustable; lápiz, flechas, marcadores numerados, colores, deshacer y borrar; pausa, reanudación, descarga y guardado como lección. Al salir del estudio con una grabación sin guardar, solicita confirmación y permite quedarse sin perderla.
 - **Fondos virtuales:** recorte de persona con MediaPipe ejecutado en el dispositivo, desenfoque, estudio morado, imagen, GIF animado o video en bucle. Los archivos del modelo y WebAssembly se sirven desde esta aplicación, sin una CDN en tiempo de ejecución.
 - **Subtítulos:** importación y edición de WebVTT/SRT; pistas de subtítulos y transcripción que permite saltar a cada fragmento. Transcripción durante la grabación opcional cuando el navegador ofrece Web Speech.
@@ -85,6 +89,7 @@ Variables disponibles:
 | `ACADEMY_DATA_DIR` | Carpeta persistente de datos; por defecto `.runtime` junto al servidor. |
 | `ACADEMY_SECURE_COOKIES` | `1` cuando se sirve mediante HTTPS. |
 | `ACADEMY_TRUST_PROXY` | `1` solo cuando el servidor es accesible exclusivamente mediante un proxy de confianza. Compose lo activa con Caddy; evita aplicar el límite de acceso a todos los estudiantes como si fueran una sola IP. |
+| `ACADEMY_PUBLIC_ORIGINS` | Orígenes HTTPS autorizados del proxy, separados por comas; sin comodines. |
 | `ACADEMY_STORAGE_LIMIT` | Límite total de videos en bytes; por defecto 20 GB. |
 
 ## Copias en Docker y restauración
@@ -102,7 +107,9 @@ Para restaurar, detén la academia, respalda primero la carpeta actual y extrae 
 
 ```bash
 python3 -m unittest discover -s tests -v
+node --test tests/build-vercel.test.mjs
 node --check public/app.js
+node --check public/content.js
 node --check public/studio.js
 ```
 
@@ -148,3 +155,5 @@ Consulta `THIRD_PARTY.md` para las dependencias distribuidas.
 Las 18 pruebas del servidor incluyen revalidación HTTP, mantenimiento de privacidad con caché y progresos concurrentes. El recorrido de navegador comprueba el grabador con dispositivos simulados, fondos y archivo final de audio/video. Estas verificaciones no son una prueba de carga ni una medición de rendimiento en cámaras físicas.
 
 Los dos archivos WebAssembly grandes se preparan con `python3 scripts/prepare-assets.py`. El instalador comprueba SHA-256 y reutiliza archivos válidos. Se requiere acceso a Internet durante esa preparación; la aplicación los sirve localmente al ejecutarse.
+
+Revisión de despliegue del 11 de diciembre de 2026 (UTC): 19 pruebas del servidor y 2 pruebas del build de Vercel aprobadas. Los archivos WebAssembly del grabador se descargaron y verificaron por SHA-256. Las pruebas históricas de navegador no se han repetido en esta revisión.
