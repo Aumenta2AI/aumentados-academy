@@ -1,5 +1,14 @@
 # Historial de cambios
 
+## 0.2.0 — Administración y vista estudiante
+
+- Accesos visibles a Administración y Estudiante, con instalación inicial guiada.
+- Vista previa del estudiante persistente durante la pestaña, sin borradores ni controles del equipo.
+- Carpetas con portadas subidas y bloques de imágenes con descripciones.
+- Catálogo público que oculta carpetas sin lecciones publicadas.
+- Validación de formatos y tamaño de imágenes, con acceso ligado a publicaciones.
+- Pruebas de permisos y recorrido completo de creación, publicación y consumo.
+
 ## 0.1.1 — Preparación de despliegue
 
 - Configuración de Vercel como proxy hacia el servidor persistente, con validación de origen.

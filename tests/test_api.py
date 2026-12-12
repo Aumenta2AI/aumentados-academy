@@ -240,4 +240,36 @@ class AcademyTests(unittest.TestCase):
         finally:
             server.PUBLIC_ORIGINS=original
 
+    def test_20_images_covers_and_student_preview(self):
+        image=b'\x89PNG\r\n\x1a\n'+b'\0'*32
+        status,upload,_=self.admin.request('/api/uploads','POST',{'size':len(image),'mime':'image/png'})
+        self.assertEqual(status,201)
+        uid=upload['id']
+        self.assertEqual(self.admin.request('/api/uploads/'+uid+'?offset=0','PUT',raw=image)[0],200)
+        self.assertEqual(self.admin.request('/api/uploads/'+uid+'/finish','POST',{})[0],200)
+        self.assertEqual(self.student.request('/api/uploads','POST',{'size':len(image),'mime':'image/png'})[0],403)
+        self.assertEqual(self.guest.request('/api/media/'+uid)[0],404)
+        status,m,_=self.admin.request('/api/modules','POST',{'title':'Carpeta privada','cover_id':uid})
+        self.assertEqual(status,201)
+        body={'title':'Página con imagen','module_id':m['id'],'blocks':[{'type':'image','media_id':uid,'text':'Diagrama de ejemplo'}],'published':False}
+        status,l,_=self.admin.request('/api/lessons','POST',body)
+        self.assertEqual(status,201)
+        for client,path in ((self.guest,'/api/catalog'),(self.admin,'/api/catalog?view=student')):
+            catalog=client.request(path)[1]
+            self.assertNotIn(m['id'],[x['id'] for x in catalog['modules']])
+            self.assertNotIn(l['id'],[x['id'] for x in catalog['lessons']])
+        body['published']=True
+        self.assertEqual(self.admin.request('/api/lessons/'+l['id'],'PATCH',body)[0],200)
+        self.assertEqual(self.guest.request('/api/media/'+uid)[0],200)
+        self.assertIn(m['id'],[x['id'] for x in self.guest.request('/api/catalog')[1]['modules']])
+        self.assertEqual(self.student.request('/api/modules/'+m['id'],'PATCH',{'title':'No autorizado'})[0],403)
+        self.assertEqual(self.student.request('/api/lessons/'+l['id'],'PATCH',body)[0],403)
+        body['published']=False
+        self.admin.request('/api/lessons/'+l['id'],'PATCH',body)
+        self.assertEqual(self.guest.request('/api/media/'+uid)[0],404)
+        self.assertEqual(self.admin.request('/api/uploads','POST',{'size':11*1024**2,'mime':'image/png'})[0],413)
+        self.assertEqual(self.admin.request('/api/uploads','POST',{'size':100,'mime':'image/svg+xml'})[0],400)
+        body['blocks']=[{'type':'image','media_id':'f'*32}]
+        self.assertEqual(self.admin.request('/api/lessons/'+l['id'],'PATCH',body)[0],400)
+
 if __name__=='__main__': unittest.main(verbosity=2)

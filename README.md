@@ -8,6 +8,27 @@ Aplicación funcional para una academia pública de tutoriales, con espacio priv
 
 El código completo está en este repositorio. La configuración para Vercel y Render y el estado real de publicación están en [VERCEL.md](VERCEL.md). El despliegue completo sigue bloqueado por permisos de Vercel y la conexión pendiente del alojamiento persistente.
 
+## Dos accesos: estudiantes y administración
+
+La barra superior tiene dos entradas permanentes:
+
+- **Estudiante** (`/#student`): catálogo público de carpetas que contienen lecciones publicadas. Una cuenta estudiante guarda su progreso, pero no permite editar ni subir archivos.
+- **Administración** (`/#admin`): inicia sesión como administrador o editor para crear carpetas, cambiar portadas, organizar páginas y publicar contenido. Si aún no existe un administrador, este acceso muestra el botón de instalación y solicita el código privado del servidor.
+
+El administrador puede elegir **Ver como estudiante**. Esa vista oculta los borradores y los controles de edición, incluso después de recargar la pestaña. El botón Administración devuelve al contenido del equipo. La vista previa no cambia el rol ni sustituye las comprobaciones de permisos del servidor.
+
+### Cargar contenido
+
+1. En Administración, crea una **Nueva carpeta**, escribe el nombre y la descripción y selecciona una portada opcional.
+2. Pulsa **Nueva página o lección**. El editor comienza con texto; añade imágenes, títulos, listas, notas o un bloque de video.
+3. En cada bloque Imagen, selecciona un archivo y añade una descripción. Se admiten PNG, JPG, WebP y GIF de hasta 10 MB; no SVG.
+4. Guarda sin marcar Publicar para mantener un borrador privado. Marca **Publicar para todos los estudiantes** para hacerlo visible.
+5. Usa **Ver como estudiante** para comprobar el resultado.
+
+Las carpetas corresponden a los módulos existentes; no hay subcarpetas anidadas en esta versión. Las imágenes se guardan en el almacenamiento persistente del servidor. Sus URLs no son públicas hasta que una lección publicada las utiliza, directamente o como portada de su carpeta. Retirar todas esas publicaciones vuelve a protegerlas.
+
+Estas funciones requieren la aplicación completa. La demo HTML continúa siendo una demostración local sin subida real de archivos ni usuarios compartidos.
+
 ## Ejecutar
 
 Requiere Python 3.12 o superior. El servidor no requiere instalar paquetes.

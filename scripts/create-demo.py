@@ -30,7 +30,7 @@ function demoCSVURL(){const data=demoStudents();const csv='Nombre,Correo,Leccion
 async function demoAPI(path,options={}){
   const method=options.method||'GET',body=options.body||{},user=demoUser(),isTeam=user&&user.role!=='student';
   if(path==='/api/me')return {user,csrf:'local-demo-only',setupRequired:false};
-  if(path==='/api/catalog')return {modules:structuredClone(demoData.modules).sort((a,b)=>a.position-b.position),lessons:structuredClone(demoData.lessons.filter(l=>l.published||isTeam)).sort((a,b)=>a.position-b.position),progress:structuredClone(demoData.progress.filter(p=>p.user_id===user?.id))};
+  if(path.startsWith('/api/catalog'))return {modules:structuredClone(demoData.modules).sort((a,b)=>a.position-b.position),lessons:structuredClone(demoData.lessons.filter(l=>l.published||isTeam&&!path.includes('view=student'))).sort((a,b)=>a.position-b.position),progress:structuredClone(demoData.progress.filter(p=>p.user_id===user?.id))};
   if(path==='/api/logout'){demoRole='guest';demoWrite();return {ok:true}}
   if(['/api/login','/api/register','/api/setup'].includes(path))throw Error('Esta demo no crea cuentas reales. Usa el selector de rol de la barra superior; no introduzcas contraseñas reales.');
   if(path==='/api/students'){if(!isTeam)throw Error('Espacio exclusivo del equipo');return demoStudents()}
@@ -52,14 +52,14 @@ async function mountStudio(root,options){const cleanup=await mountFullStudio(roo
 '''
 content=(ROOT/'public/content.js').read_text().replace('export function ','function ')
 app=(ROOT/'public/app.js').read_text().replace("import { mountStudio } from './studio.js';",'').replace("import { lessonBlocks, renderLessonBlocks, mountBlockEditor, mountOrganizer } from './content.js';",'')
-start=app.index('export async function api(');end=app.index('const team=',start)
+start=app.index('export async function api(');end=app.index('const staff=',start)
 app=app[:start]+'async function api(path,options={}){return demoAPI(path,options)}\n'+app[end:]
 app=app.replace('export const ','const ').replace('export function ','function ').replace('export async function ','async function ')
 app=app.replace('/api/media/${l.media_id}','${demoMediaURL(l.media_id)}').replace('/api/media/${mediaId}','${demoMediaURL(mediaId)}').replace('/api/media/${id}','${demoMediaURL(id)}')
 app=app.replace('href="/api/students.csv"','href="${demoCSVURL()}" download="avances-demo.csv"')
 suffix='''
 const demoSelect=document.querySelector('#demo-role');demoSelect.value=demoRole;
-async function demoRefresh(){await session();await refresh();location.hash='academy';await route();document.querySelector('#demo-role').value=demoRole}
+async function demoRefresh(){studentView=false;try{sessionStorage.removeItem('academy-view')}catch{}await session();await refresh();location.hash='academy';await route();document.querySelector('#demo-role').value=demoRole}
 demoSelect.onchange=async e=>{demoRole=e.target.value;demoWrite();await demoRefresh();toast('Vista de prueba actualizada. Todos los datos son de ejemplo.')};
 document.querySelector('#demo-reset').onclick=async()=>{if(!confirm('¿Restablecer los datos de ejemplo de esta demo?'))return;demoData=structuredClone(demoSeed);demoRole='admin';demoWrite();await demoRefresh();toast('Demo restablecida')};
 document.querySelector('#share-button').onclick=()=>toast('Puedes compartir este archivo HTML. No contiene cuentas ni datos reales.');

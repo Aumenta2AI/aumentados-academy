@@ -61,6 +61,8 @@ def initialize():
         CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
         CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);
         """)
+        if 'cover_id' not in {row['name'] for row in c.execute('PRAGMA table_info(modules)')}:
+            c.execute('ALTER TABLE modules ADD COLUMN cover_id TEXT REFERENCES media(id)')
         if 'blocks' not in {row['name'] for row in c.execute('PRAGMA table_info(lessons)')}:
             c.execute("ALTER TABLE lessons ADD COLUMN blocks TEXT NOT NULL DEFAULT '[]'")
         if not c.execute("SELECT 1 FROM users WHERE role='admin'").fetchone():
@@ -195,6 +197,12 @@ class Handler(BaseHTTPRequestHandler):
             print('Request failed:', type(e).__name__, flush=True)
             self.respond({'error':'No se pudo completar la solicitud'},500)
 
+    def image_reference(self,c,value):
+        if value is None or value=='': return None
+        require(isinstance(value,str) and re.fullmatch(r'[a-f0-9]{32}',value),'Imagen inválida')
+        require(c.execute("SELECT 1 FROM media WHERE id=? AND ready=1 AND mime LIKE 'image/%'",(value,)).fetchone(),'La imagen todavía no está disponible')
+        return value
+
     def api(self, c):
         p, method, now = self.path_only, self.command, time.time()
         if p=='/api/health' and method=='GET':
@@ -241,14 +249,15 @@ class Handler(BaseHTTPRequestHandler):
             if self.session: c.execute('DELETE FROM sessions WHERE token=?',(self.session['token'],)); c.commit()
             self.respond({'ok':True},headers={'Set-Cookie':'academy_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax'}); return
         if p=='/api/catalog' and method=='GET':
-            team=self.session and self.session['role'] in ('admin','editor')
+            team=self.session and self.session['role'] in ('admin','editor') and parse_qs(urlparse(self.path).query).get('view') != ['student']
             lessons=[dict(x) for x in c.execute('SELECT l.*,u.name AS author_name FROM lessons l JOIN users u ON u.id=l.author '+('' if team else 'WHERE published=1 ')+'ORDER BY position,created')]
-            modules=[dict(x) for x in c.execute('SELECT * FROM modules ORDER BY position,created')]
+            modules=[dict(x) for x in c.execute('SELECT * FROM modules '+('' if team else 'WHERE EXISTS (SELECT 1 FROM lessons WHERE module_id=modules.id AND published=1) ')+'ORDER BY position,created')]
             progress=[dict(x) for x in c.execute('SELECT * FROM progress WHERE user_id=?',(self.session['id'],))] if self.session else []
             self.respond({'modules':modules,'lessons':lessons,'progress':progress}); return
         if p=='/api/modules' and method=='POST':
             self.auth(('admin','editor')); d=self.json_body(); mid=secrets.token_hex(16)
-            c.execute('INSERT INTO modules VALUES(?,?,?,?,?)',(mid,text_field(d,'title'),text_field(d,'description',5000,False),number(d,'position',0,10000),now)); c.commit()
+            cover=self.image_reference(c,d.get('cover_id'))
+            c.execute('INSERT INTO modules (id,title,description,position,created,cover_id) VALUES(?,?,?,?,?,?)',(mid,text_field(d,'title'),text_field(d,'description',5000,False),number(d,'position',0,10000),now,cover)); c.commit()
             self.respond({'id':mid},201); return
         if p=='/api/reorder' and method=='POST':
             self.auth(('admin','editor')); d=self.json_body()
@@ -279,7 +288,8 @@ class Handler(BaseHTTPRequestHandler):
                 require(not c.execute('SELECT 1 FROM lessons WHERE module_id=?',(mid,)).fetchone(),'Mueve o elimina las lecciones antes de borrar el módulo',409)
                 c.execute('DELETE FROM modules WHERE id=?',(mid,))
             else:
-                d=self.json_body(); c.execute('UPDATE modules SET title=?,description=?,position=? WHERE id=?',(text_field(d,'title'),text_field(d,'description',5000,False),number(d,'position',0,10000),mid))
+                d=self.json_body(); cover=self.image_reference(c,d.get('cover_id'))
+                c.execute('UPDATE modules SET title=?,description=?,position=?,cover_id=? WHERE id=?',(text_field(d,'title'),text_field(d,'description',5000,False),number(d,'position',0,10000),cover,mid))
             c.commit(); self.respond({'ok':True}); return
         if p=='/api/lessons' and method=='POST' or re.fullmatch(r'/api/lessons/[a-f0-9]{32}',p) and method=='PATCH':
             self.auth(('admin','editor')); d=self.json_body(); lid=p.rsplit('/',1)[1] if method=='PATCH' else secrets.token_hex(16)
@@ -287,7 +297,7 @@ class Handler(BaseHTTPRequestHandler):
             mid=text_field(d,'module_id',32)
             require(c.execute('SELECT 1 FROM modules WHERE id=?',(mid,)).fetchone(),'Selecciona un módulo válido')
             media=d.get('media_id') or None
-            if media: require(c.execute('SELECT 1 FROM media WHERE id=? AND ready=1',(media,)).fetchone(),'El video todavía no está disponible')
+            if media: require(c.execute("SELECT 1 FROM media WHERE id=? AND ready=1 AND mime LIKE 'video/%'",(media,)).fetchone(),'El video todavía no está disponible')
             published=1 if d.get('published') is True else 0
             raw_blocks=d.get('blocks')
             if raw_blocks is None:
@@ -295,14 +305,17 @@ class Handler(BaseHTTPRequestHandler):
             require(isinstance(raw_blocks,list) and len(raw_blocks)<=200,'Se permiten hasta 200 bloques')
             blocks=[]
             for block in raw_blocks:
-                require(isinstance(block,dict) and block.get('type') in ('paragraph','heading','callout','checklist','divider','video'),'Tipo de bloque inválido')
+                require(isinstance(block,dict) and block.get('type') in ('paragraph','heading','callout','checklist','divider','video','image'),'Tipo de bloque inválido')
                 b={'type':block['type']}
                 if b['type'] not in ('video','divider'): b['text']=text_field(block,'text',10000,False)
+                if b['type']=='image':
+                    b['media_id']=self.image_reference(c,block.get('media_id'))
+                    require(b['media_id'] is not None,'Sube una imagen para este bloque')
                 blocks.append(b)
             videos=sum(b['type']=='video' for b in blocks)
             require(videos<=1,'Cada lección admite un bloque de video. Crea otra lección para otro video.')
             if not videos: media=None
-            has_text=any(b.get('text') for b in blocks if b['type'] not in ('video','divider'))
+            has_text=any(b.get('text') or b['type']=='image' for b in blocks if b['type'] not in ('video','divider'))
             require(not published or (videos and media) or (not videos and has_text),'Agrega el video del bloque o escribe el contenido antes de publicar')
             duration=number(d,'duration'); start=number(d,'trim_start'); end=number(d,'trim_end')
             if not videos: duration=start=end=0
@@ -352,7 +365,8 @@ class Handler(BaseHTTPRequestHandler):
             self.auth(('admin','editor')); d=self.json_body(); size=number(d,'size',0,MAX_VIDEO)
             require(type(size) is int and size>0,'El tamaño del video debe ser un entero positivo')
             mime=text_field(d,'mime',100).split(';')[0]
-            require(mime in ('video/webm','video/mp4','video/quicktime','video/ogg'),'Formato no compatible. Usa WebM, MP4, MOV u OGV.')
+            require(mime in ('video/webm','video/mp4','video/quicktime','video/ogg','image/png','image/jpeg','image/webp','image/gif'),'Formato no compatible. Usa video, PNG, JPG, WebP o GIF.')
+            require(not mime.startswith('image/') or size<=10*1024**2,'Las imágenes admiten hasta 10 MB',413)
             # Reserve storage atomically so simultaneous uploads respect the limit.
             c.execute('BEGIN IMMEDIATE')
             usage=c.execute('SELECT COALESCE(SUM(size),0) FROM media').fetchone()[0]
@@ -378,13 +392,16 @@ class Handler(BaseHTTPRequestHandler):
                 require(row['received']==row['size'],'La subida está incompleta')
                 with (DATA/'media'/uid).open('rb') as f: magic=f.read(64)
                 valid=(row['mime']=='video/webm' and magic.startswith(b'\x1aE\xdf\xa3') or row['mime'] in ('video/mp4','video/quicktime') and b'ftyp' in magic[:32] or row['mime']=='video/ogg' and magic.startswith(b'OggS'))
-                require(valid,'El contenido no corresponde a un video compatible')
+                valid=valid or (row['mime']=='image/png' and magic.startswith(b'\x89PNG\r\n\x1a\n')) or (row['mime']=='image/jpeg' and magic.startswith(b'\xff\xd8\xff')) or (row['mime']=='image/gif' and magic[:6] in (b'GIF87a',b'GIF89a')) or (row['mime']=='image/webp' and magic[:4]==b'RIFF' and magic[8:12]==b'WEBP')
+                require(valid,'El contenido no corresponde al formato del archivo')
                 c.execute('UPDATE media SET ready=1 WHERE id=?',(uid,)); c.commit(); self.respond({'id':uid}); return
         match=re.fullmatch(r'/api/media/([a-f0-9]{32})',p)
         if match and method=='GET':
             uid=match[1]; row=c.execute('SELECT * FROM media WHERE id=? AND ready=1',(uid,)).fetchone()
             allowed=self.session and self.session['role'] in ('admin','editor') or c.execute('SELECT 1 FROM lessons WHERE media_id=? AND published=1',(uid,)).fetchone()
-            require(row and allowed,'Video no encontrado',404)
+            if row and row['mime'].startswith('image/') and not allowed:
+                allowed=c.execute("SELECT 1 FROM lessons l, json_each(l.blocks) b WHERE l.published=1 AND json_extract(b.value,'$.type')='image' AND json_extract(b.value,'$.media_id')=? LIMIT 1",(uid,)).fetchone() or c.execute('SELECT 1 FROM modules m JOIN lessons l ON l.module_id=m.id WHERE m.cover_id=? AND l.published=1 LIMIT 1',(uid,)).fetchone()
+            require(row and allowed,'Archivo no encontrado',404)
             self.file(DATA/'media'/uid,row['mime'],ranges=True); return
         if p in ('/api/students','/api/students.csv') and method=='GET':
             self.auth(('admin','editor'))
