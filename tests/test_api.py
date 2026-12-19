@@ -272,4 +272,32 @@ class AcademyTests(unittest.TestCase):
         body['blocks']=[{'type':'image','media_id':'f'*32}]
         self.assertEqual(self.admin.request('/api/lessons/'+l['id'],'PATCH',body)[0],400)
 
+    def test_99_roles_video_and_progress_survive_http_restart(self):
+        lid, body, data = self.lesson(True)
+        draft, _, _ = self.lesson(False)
+        route = '/api/lessons/' + lid + '/progress'
+        status, progress, _ = self.student.request(route, 'POST', {'position': 3, 'watched': 0})
+        self.assertEqual(status, 200)
+        cls = type(self)
+        cls.http.shutdown()
+        cls.http.server_close()
+        cls.thread.join(timeout=3)
+        server.initialize()
+        cls.http = server.ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
+        cls.thread = threading.Thread(target=cls.http.serve_forever, daemon=True)
+        cls.thread.start()
+        student = Client('http://127.0.0.1:' + str(cls.http.server_port))
+        status, account, _ = student.request('/api/login', 'POST', {
+            'email': 'student@example.test', 'password': 'a-test-password-456'})
+        self.assertEqual(status, 200)
+        self.assertEqual(account['user']['role'], 'student')
+        catalog = student.request('/api/catalog')[1]
+        visible = {l['id'] for l in catalog['lessons']}
+        self.assertIn(lid, visible)
+        self.assertNotIn(draft, visible)
+        self.assertEqual(student.request('/api/modules', 'POST', {'title':'Forbidden'})[0], 403)
+        self.assertEqual(student.request('/api/media/' + body['media_id'])[1], data)
+        after = next(p for p in catalog['progress'] if p['lesson_id'] == lid)
+        self.assertEqual(after['position'], progress['position'])
+
 if __name__=='__main__': unittest.main(verbosity=2)
