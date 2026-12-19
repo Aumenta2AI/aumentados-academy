@@ -276,7 +276,7 @@ class AcademyTests(unittest.TestCase):
         lid, body, data = self.lesson(True)
         draft, _, _ = self.lesson(False)
         route = '/api/lessons/' + lid + '/progress'
-        status, progress, _ = self.student.request(route, 'POST', {'position': 3, 'watched': 0})
+        status, _, _ = self.student.request(route, 'POST', {'position': 3, 'watched': 0})
         self.assertEqual(status, 200)
         cls = type(self)
         cls.http.shutdown()
@@ -298,6 +298,6 @@ class AcademyTests(unittest.TestCase):
         self.assertEqual(student.request('/api/modules', 'POST', {'title':'Forbidden'})[0], 403)
         self.assertEqual(student.request('/api/media/' + body['media_id'])[1], data)
         after = next(p for p in catalog['progress'] if p['lesson_id'] == lid)
-        self.assertEqual(after['position'], progress['position'])
+        self.assertEqual(after['position'], 3)
 
 if __name__=='__main__': unittest.main(verbosity=2)
